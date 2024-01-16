@@ -38,7 +38,6 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import static com.ververica.cdc.connectors.mysql.debezium.DebeziumUtils.createMySqlConnection;
-import static com.ververica.cdc.connectors.mysql.source.utils.StatementUtils.quote;
 
 /** Utilities for converting from debezium {@link Table} types to {@link Schema}. */
 public class MySqlSchemaUtils {
@@ -107,7 +106,15 @@ public class MySqlSchemaUtils {
         LOG.info("Read list of available tables in {}", dbName);
         final List<TableId> tableIds = new ArrayList<>();
         jdbc.query(
-                "SHOW FULL TABLES IN " + quote(dbName) + " where Table_Type = 'BASE TABLE'",
+                "SELECT\n"
+                        + "        distinct TABLE_NAME\n"
+                        + "    FROM\n"
+                        + "        information_schema.TABLE_CONSTRAINTS \n"
+                        + "    WHERE\n"
+                        + "        CONSTRAINT_TYPE = 'PRIMARY KEY' \n"
+                        + "    AND TABLE_SCHEMA='"
+                        + dbName
+                        + "'",
                 rs -> {
                     while (rs.next()) {
                         tableIds.add(TableId.tableId(dbName, rs.getString(1)));

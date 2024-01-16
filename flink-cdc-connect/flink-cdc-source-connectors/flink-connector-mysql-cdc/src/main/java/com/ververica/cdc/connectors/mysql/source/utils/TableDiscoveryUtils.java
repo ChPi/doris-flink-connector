@@ -36,8 +36,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import static com.ververica.cdc.connectors.mysql.source.utils.StatementUtils.quote;
-
 /** Utilities to discovery matched tables. */
 public class TableDiscoveryUtils {
 
@@ -76,7 +74,15 @@ public class TableDiscoveryUtils {
         for (String dbName : databaseNames) {
             try {
                 jdbc.query(
-                        "SHOW FULL TABLES IN " + quote(dbName) + " where Table_Type = 'BASE TABLE'",
+                        "SELECT\n"
+                                + "        distinct TABLE_NAME\n"
+                                + "    FROM\n"
+                                + "        information_schema.TABLE_CONSTRAINTS \n"
+                                + "    WHERE\n"
+                                + "        CONSTRAINT_TYPE = 'PRIMARY KEY' \n"
+                                + "    AND TABLE_SCHEMA='"
+                                + dbName
+                                + "'",
                         rs -> {
                             while (rs.next()) {
                                 TableId tableId = new TableId(dbName, null, rs.getString(1));
