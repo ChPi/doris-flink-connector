@@ -20,6 +20,7 @@ import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.core.JsonProcessin
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.ververica.cdc.common.data.RecordData;
+import com.ververica.cdc.common.event.ChangeEvent;
 import com.ververica.cdc.common.event.CreateTableEvent;
 import com.ververica.cdc.common.event.DataChangeEvent;
 import com.ververica.cdc.common.event.Event;
@@ -32,6 +33,8 @@ import com.ververica.cdc.common.utils.Preconditions;
 import com.ververica.cdc.common.utils.SchemaUtils;
 import org.apache.doris.flink.sink.writer.serializer.DorisRecord;
 import org.apache.doris.flink.sink.writer.serializer.DorisRecordSerializer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -45,6 +48,9 @@ import static org.apache.doris.flink.sink.util.DeleteOperation.addDeleteSign;
 
 /** A serializer for Event to DorisRecord. */
 public class DorisEventSerializer implements DorisRecordSerializer<Event> {
+
+    private static final Logger LOG = LoggerFactory.getLogger(SchemaUtils.class);
+
     private ObjectMapper objectMapper = new ObjectMapper();
     private Map<TableId, Schema> schemaMaps = new HashMap<>();
 
@@ -65,23 +71,30 @@ public class DorisEventSerializer implements DorisRecordSerializer<Event> {
 
     @Override
     public DorisRecord serialize(Event event) throws IOException {
-        if (event instanceof DataChangeEvent) {
-            return applyDataChangeEvent((DataChangeEvent) event);
-        } else if (event instanceof SchemaChangeEvent) {
-            SchemaChangeEvent schemaChangeEvent = (SchemaChangeEvent) event;
-            TableId tableId = schemaChangeEvent.tableId();
-            if (event instanceof CreateTableEvent) {
-                schemaMaps.put(tableId, ((CreateTableEvent) event).getSchema());
-            } else {
-                if (!schemaMaps.containsKey(tableId)) {
-                    throw new RuntimeException("schema of " + tableId + " is not existed.");
+        try {
+            if (event instanceof DataChangeEvent) {
+                return applyDataChangeEvent((DataChangeEvent) event);
+            } else if (event instanceof SchemaChangeEvent) {
+                SchemaChangeEvent schemaChangeEvent = (SchemaChangeEvent) event;
+                TableId tableId = schemaChangeEvent.tableId();
+                if (event instanceof CreateTableEvent) {
+                    schemaMaps.put(tableId, ((CreateTableEvent) event).getSchema());
+                } else {
+                    if (!schemaMaps.containsKey(tableId)) {
+                        throw new RuntimeException("schema of " + tableId + " is not existed.");
+                    }
+                    schemaMaps.put(
+                            tableId,
+                            SchemaUtils.applySchemaChangeEvent(
+                                    schemaMaps.get(tableId), schemaChangeEvent));
                 }
-                schemaMaps.put(
-                        tableId,
-                        SchemaUtils.applySchemaChangeEvent(
-                                schemaMaps.get(tableId), schemaChangeEvent));
             }
+        } catch (Exception e) {
+            LOG.error(((ChangeEvent) event).tableId().toString());
+            LOG.error(event.toString());
+            throw e;
         }
+
         return null;
     }
 

@@ -57,6 +57,7 @@ import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.P
 import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.PORT;
 import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.SCAN_INCREMENTAL_CLOSE_IDLE_READER_ENABLED;
 import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.SCAN_INCREMENTAL_SNAPSHOT_CHUNK_SIZE;
+import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.SCAN_NEW_TABLE_ENABLED;
 import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.SCAN_SNAPSHOT_FETCH_SIZE;
 import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.SCAN_STARTUP_MODE;
 import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.SCAN_STARTUP_SPECIFIC_OFFSET_FILE;
@@ -113,6 +114,8 @@ public class MySqlDataSourceFactory implements DataSourceFactory {
         int connectMaxRetries = config.get(CONNECT_MAX_RETRIES);
         int connectionPoolSize = config.get(CONNECTION_POOL_SIZE);
 
+        boolean scanNewTable = config.get(SCAN_NEW_TABLE_ENABLED);
+
         validateIntegerOption(SCAN_INCREMENTAL_SNAPSHOT_CHUNK_SIZE, splitSize, 1);
         validateIntegerOption(CHUNK_META_GROUP_SIZE, splitMetaGroupSize, 1);
         validateIntegerOption(SCAN_SNAPSHOT_FETCH_SIZE, fetchSize, 1);
@@ -126,6 +129,7 @@ public class MySqlDataSourceFactory implements DataSourceFactory {
 
         MySqlSourceConfigFactory configFactory =
                 new MySqlSourceConfigFactory()
+                        .scanNewlyAddedTableEnabled(scanNewTable)
                         .hostname(hostname)
                         .port(port)
                         .username(username)

@@ -93,8 +93,7 @@ public class SchemaRegistryRequestHandler {
             LOG.info(
                     "Received schema change event request from table {}. Start to buffer requests for others.",
                     request.getTableId().toString());
-            if (request.getSchemaChangeEvent() instanceof CreateTableEvent
-                    && schemaManager.schemaExists(request.getTableId())) {
+            if (checkRequestForFilter(request)) {
                 return CompletableFuture.completedFuture(wrap(new SchemaChangeResponse(false)));
             }
             CompletableFuture<CoordinationResponse> response =
@@ -109,6 +108,18 @@ public class SchemaRegistryRequestHandler {
             pendingSchemaChanges.add(new PendingSchemaChange(request, response));
             return response;
         }
+    }
+
+    private boolean checkRequestForFilter(SchemaChangeRequest request) {
+        if (request.getSchemaChangeEvent() instanceof CreateTableEvent
+                && schemaManager.schemaExists(request.getTableId())) {
+            return true;
+        }
+        if (!(request.getSchemaChangeEvent() instanceof CreateTableEvent)
+                && !schemaManager.schemaExists(request.getTableId())) {
+            return true;
+        }
+        return false;
     }
 
     /** Handle the {@link ReleaseUpstreamRequest} and wait for all sink subtasks flushing. */
@@ -161,8 +172,7 @@ public class SchemaRegistryRequestHandler {
         while (!pendingSchemaChanges.isEmpty()) {
             PendingSchemaChange pendingSchemaChange = pendingSchemaChanges.get(0);
             SchemaChangeRequest request = pendingSchemaChange.changeRequest;
-            if (request.getSchemaChangeEvent() instanceof CreateTableEvent
-                    && schemaManager.schemaExists(request.getTableId())) {
+            if (checkRequestForFilter(request)) {
                 pendingSchemaChange
                         .getResponseFuture()
                         .complete(wrap(new SchemaChangeResponse(false)));

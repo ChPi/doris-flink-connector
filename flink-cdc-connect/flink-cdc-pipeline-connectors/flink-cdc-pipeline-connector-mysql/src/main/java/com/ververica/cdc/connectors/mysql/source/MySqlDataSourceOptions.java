@@ -99,6 +99,12 @@ public class MySqlDataSourceOptions {
                     .withDescription(
                             "The maximum fetch size for per poll when read table snapshot.");
 
+    public static final ConfigOption<Boolean> SCAN_NEW_TABLE_ENABLED =
+            ConfigOptions.key("scan.new.table.enabled")
+                    .booleanType()
+                    .defaultValue(false)
+                    .withDescription("Whether the should scan the newly added tables or not.");
+
     public static final ConfigOption<Duration> CONNECT_TIMEOUT =
             ConfigOptions.key("connect.timeout")
                     .durationType()

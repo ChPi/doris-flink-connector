@@ -25,6 +25,8 @@ import com.ververica.cdc.common.event.RenameColumnEvent;
 import com.ververica.cdc.common.event.SchemaChangeEvent;
 import com.ververica.cdc.common.schema.Column;
 import com.ververica.cdc.common.schema.Schema;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.LinkedList;
@@ -34,6 +36,8 @@ import java.util.stream.Collectors;
 /** Utils for {@link Schema} to perform the ability of evolution. */
 @PublicEvolving
 public class SchemaUtils {
+
+    private static final Logger LOG = LoggerFactory.getLogger(SchemaUtils.class);
 
     /**
      * create a list of {@link RecordData.FieldGetter} from given {@link Schema} to get Object from
@@ -69,7 +73,7 @@ public class SchemaUtils {
         LinkedList<Column> columns = new LinkedList<>(oldSchema.getColumns());
         for (AddColumnEvent.ColumnWithPosition columnWithPosition : event.getAddedColumns()) {
             if (columns.contains(columnWithPosition.getAddColumn())) {
-                throw new IllegalArgumentException(
+                LOG.warn(
                         columnWithPosition.getAddColumn().getName()
                                 + " of AddColumnEvent is already existed");
             }
@@ -126,8 +130,7 @@ public class SchemaUtils {
                 .forEach(
                         column -> {
                             if (!oldSchema.getColumn(column).isPresent()) {
-                                throw new IllegalArgumentException(
-                                        column + " of DropColumnEvent is not existed");
+                                LOG.warn(column + " of DropColumnEvent is not existed");
                             }
                         });
         List<Column> columns =
@@ -144,8 +147,7 @@ public class SchemaUtils {
                 .forEach(
                         (name, newName) -> {
                             if (!oldSchema.getColumn(name).isPresent()) {
-                                throw new IllegalArgumentException(
-                                        name + " of RenameColumnEvent is not existed");
+                                LOG.warn(name + " of RenameColumnEvent is not existed");
                             }
                         });
         List<Column> columns = new ArrayList<>();
@@ -168,8 +170,7 @@ public class SchemaUtils {
                 .forEach(
                         (name, newType) -> {
                             if (!oldSchema.getColumn(name).isPresent()) {
-                                throw new IllegalArgumentException(
-                                        name + " of AlterColumnTypeEvent is not existed");
+                                LOG.warn(name + " of AlterColumnTypeEvent is not existed");
                             }
                         });
         List<Column> columns = new ArrayList<>();
