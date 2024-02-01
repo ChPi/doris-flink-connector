@@ -27,6 +27,7 @@ import org.apache.flink.table.catalog.UniqueConstraint;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.types.Row;
 import org.apache.flink.util.CloseableIterator;
+import org.apache.flink.util.ExceptionUtils;
 
 import com.ververica.cdc.connectors.base.config.JdbcSourceConfig;
 import com.ververica.cdc.connectors.base.source.utils.hooks.SnapshotPhaseHook;
@@ -55,6 +56,7 @@ import static org.apache.flink.table.api.DataTypes.BIGINT;
 import static org.apache.flink.table.api.DataTypes.STRING;
 import static org.apache.flink.table.catalog.Column.physical;
 import static org.apache.flink.util.Preconditions.checkState;
+import static org.junit.Assert.assertTrue;
 import static org.testcontainers.containers.MSSQLServerContainer.MS_SQL_SERVER_PORT;
 
 /** IT tests for {@link SqlServerSourceBuilder.SqlServerIncrementalSource}. */
@@ -117,13 +119,15 @@ public class SqlServerSourceITCase extends SqlServerSourceTestBase {
                 FailoverType.TM,
                 FailoverPhase.SNAPSHOT,
                 new String[] {"dbo.customers"},
-                true);
+                true,
+                RestartStrategies.fixedDelayRestart(1, 0),
+                null);
     }
 
     @Test
     public void testEnableBackfillWithDMLPreHighWaterMark() throws Exception {
 
-        List<String> records = testBackfillWhenWritingEvents(false, 21, USE_PRE_HIGHWATERMARK_HOOK);
+        List<String> records = testBackfillWhenWritingEvents(false, 25, USE_PRE_HIGHWATERMARK_HOOK);
 
         List<String> expectedRecords =
                 Arrays.asList(
@@ -146,17 +150,23 @@ public class SqlServerSourceITCase extends SqlServerSourceTestBase {
                         "+I[1016, user_17, Shanghai, 123567891234]",
                         "+I[1017, user_18, Shanghai, 123567891234]",
                         "+I[1018, user_19, Shanghai, 123567891234]",
-                        "+I[2000, user_21, Pittsburgh, 123567891234]",
-                        "+I[15213, user_15213, Shanghai, 123567891234]");
-        // when enable backfill, the wal log between [snapshot, high_watermark) will be
-        // applied as snapshot image
+                        "+I[1019, user_20, Shanghai, 123567891234]",
+                        "+I[2000, user_21, Shanghai, 123567891234]",
+                        "+I[15213, user_15213, Shanghai, 123567891234]",
+                        "-U[2000, user_21, Shanghai, 123567891234]",
+                        "+U[2000, user_21, Pittsburgh, 123567891234]",
+                        "-D[1019, user_20, Shanghai, 123567891234]");
+        // In sqlserver database, because the capture process extracts change data from the
+        // transaction log, there is a built-in latency between the time that a change is committed
+        // to a source table and the time that the change appears within its associated change
+        // table.Then in streaming phase, the log which should be ignored will be read again.
         assertEqualsInAnyOrder(expectedRecords, records);
     }
 
     @Test
     public void testEnableBackfillWithDMLPostLowWaterMark() throws Exception {
 
-        List<String> records = testBackfillWhenWritingEvents(false, 21, USE_POST_LOWWATERMARK_HOOK);
+        List<String> records = testBackfillWhenWritingEvents(false, 25, USE_POST_LOWWATERMARK_HOOK);
 
         List<String> expectedRecords =
                 Arrays.asList(
@@ -180,9 +190,15 @@ public class SqlServerSourceITCase extends SqlServerSourceTestBase {
                         "+I[1017, user_18, Shanghai, 123567891234]",
                         "+I[1018, user_19, Shanghai, 123567891234]",
                         "+I[2000, user_21, Pittsburgh, 123567891234]",
-                        "+I[15213, user_15213, Shanghai, 123567891234]");
-        // when enable backfill, the wal log between [low_watermark, snapshot) will be applied
-        // as snapshot image
+                        "+I[15213, user_15213, Shanghai, 123567891234]",
+                        "+I[15213, user_15213, Shanghai, 123567891234]",
+                        "-U[2000, user_21, Shanghai, 123567891234]",
+                        "+U[2000, user_21, Pittsburgh, 123567891234]",
+                        "-D[1019, user_20, Shanghai, 123567891234]");
+        // In sqlserver database, because the capture process extracts change data from the
+        // transaction log, there is a built-in latency between the time that a change is committed
+        // to a source table and the time that the change appears within its associated change
+        // table.Then in streaming phase, the log which should be ignored will be read again.
         assertEqualsInAnyOrder(expectedRecords, records);
     }
 
@@ -261,6 +277,29 @@ public class SqlServerSourceITCase extends SqlServerSourceTestBase {
         assertEqualsInAnyOrder(expectedRecords, records);
     }
 
+    @Test
+    public void testTableWithChunkColumnOfNoPrimaryKey() {
+        String chunkColumn = "name";
+        try {
+            testSqlServerParallelSource(
+                    1,
+                    FailoverType.NONE,
+                    FailoverPhase.NEVER,
+                    new String[] {"dbo.customers"},
+                    false,
+                    RestartStrategies.noRestart(),
+                    chunkColumn);
+        } catch (Exception e) {
+            assertTrue(
+                    ExceptionUtils.findThrowableWithMessage(
+                                    e,
+                                    String.format(
+                                            "Chunk key column '%s' doesn't exist in the primary key [%s] of the table %s.",
+                                            chunkColumn, "id", "customer.dbo.customers"))
+                            .isPresent());
+        }
+    }
+
     private List<String> testBackfillWhenWritingEvents(
             boolean skipSnapshotBackfill, int fetchSize, int hookType) throws Exception {
 
@@ -272,7 +311,7 @@ public class SqlServerSourceITCase extends SqlServerSourceTestBase {
         env.enableCheckpointing(1000);
         env.setParallelism(1);
 
-        ResolvedSchema customersSchame =
+        ResolvedSchema customersSchema =
                 new ResolvedSchema(
                         Arrays.asList(
                                 physical("id", BIGINT().notNull()),
@@ -281,7 +320,7 @@ public class SqlServerSourceITCase extends SqlServerSourceTestBase {
                                 physical("phone_number", STRING())),
                         new ArrayList<>(),
                         UniqueConstraint.primaryKey("pk", Collections.singletonList("id")));
-        TestTable customerTable = new TestTable(databaseName, "dbo", "customers", customersSchame);
+        TestTable customerTable = new TestTable(databaseName, "dbo", "customers", customersSchema);
         String tableId = customerTable.getTableId();
 
         SqlServerSourceBuilder.SqlServerIncrementalSource source =
@@ -310,14 +349,10 @@ public class SqlServerSourceITCase extends SqlServerSourceTestBase {
                 (sourceConfig, split) -> {
                     SqlServerDialect dialect =
                             new SqlServerDialect((SqlServerSourceConfig) sourceConfig);
-                    JdbcConnection sqlServerConnection =
-                            dialect.openJdbcConnection((JdbcSourceConfig) sourceConfig);
-                    sqlServerConnection.execute(statements);
-                    sqlServerConnection.commit();
-                    try {
-                        Thread.sleep(5000L);
-                    } catch (InterruptedException e) {
-                        throw new RuntimeException(e);
+                    try (JdbcConnection sqlServerConnection =
+                            dialect.openJdbcConnection((JdbcSourceConfig) sourceConfig)) {
+                        sqlServerConnection.execute(statements);
+                        sqlServerConnection.commit();
                     }
                 };
 
@@ -352,7 +387,13 @@ public class SqlServerSourceITCase extends SqlServerSourceTestBase {
             String[] captureCustomerTables)
             throws Exception {
         testSqlServerParallelSource(
-                parallelism, failoverType, failoverPhase, captureCustomerTables, false);
+                parallelism,
+                failoverType,
+                failoverPhase,
+                captureCustomerTables,
+                false,
+                RestartStrategies.fixedDelayRestart(1, 0),
+                null);
     }
 
     private void testSqlServerParallelSource(
@@ -360,7 +401,9 @@ public class SqlServerSourceITCase extends SqlServerSourceTestBase {
             FailoverType failoverType,
             FailoverPhase failoverPhase,
             String[] captureCustomerTables,
-            boolean skipSnapshotBackfill)
+            boolean skipSnapshotBackfill,
+            RestartStrategies.RestartStrategyConfiguration restartStrategyConfiguration,
+            String chunkColumn)
             throws Exception {
 
         String databaseName = "customer";
@@ -371,7 +414,7 @@ public class SqlServerSourceITCase extends SqlServerSourceTestBase {
 
         env.setParallelism(parallelism);
         env.enableCheckpointing(200L);
-        env.setRestartStrategy(RestartStrategies.fixedDelayRestart(1, 0));
+        env.setRestartStrategy(restartStrategyConfiguration);
 
         String sourceDDL =
                 format(
@@ -392,6 +435,7 @@ public class SqlServerSourceITCase extends SqlServerSourceTestBase {
                                 + " 'scan.incremental.snapshot.enabled' = 'true',"
                                 + " 'scan.incremental.snapshot.chunk.size' = '4',"
                                 + " 'scan.incremental.snapshot.backfill.skip' = '%s'"
+                                + "%s"
                                 + ")",
                         MSSQL_SERVER_CONTAINER.getHost(),
                         MSSQL_SERVER_CONTAINER.getMappedPort(MS_SQL_SERVER_PORT),
@@ -399,7 +443,12 @@ public class SqlServerSourceITCase extends SqlServerSourceTestBase {
                         MSSQL_SERVER_CONTAINER.getPassword(),
                         databaseName,
                         getTableNameRegex(captureCustomerTables),
-                        skipSnapshotBackfill);
+                        skipSnapshotBackfill,
+                        chunkColumn == null
+                                ? ""
+                                : ",'scan.incremental.snapshot.chunk.key-column'='"
+                                        + chunkColumn
+                                        + "'");
 
         // first step: check the snapshot data
         String[] snapshotForSingleTable =

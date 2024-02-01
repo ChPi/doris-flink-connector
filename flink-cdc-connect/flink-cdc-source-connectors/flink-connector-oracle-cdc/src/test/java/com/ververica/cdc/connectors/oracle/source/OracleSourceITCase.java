@@ -29,6 +29,7 @@ import org.apache.flink.table.catalog.UniqueConstraint;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.types.Row;
 import org.apache.flink.util.CloseableIterator;
+import org.apache.flink.util.ExceptionUtils;
 
 import com.ververica.cdc.connectors.base.config.JdbcSourceConfig;
 import com.ververica.cdc.connectors.base.options.StartupOptions;
@@ -60,11 +61,13 @@ import static org.apache.flink.table.api.DataTypes.BIGINT;
 import static org.apache.flink.table.api.DataTypes.STRING;
 import static org.apache.flink.table.catalog.Column.physical;
 import static org.apache.flink.util.Preconditions.checkState;
+import static org.junit.Assert.assertTrue;
 
 /** IT tests for {@link OracleSourceBuilder.OracleIncrementalSource}. */
 public class OracleSourceITCase extends OracleSourceTestBase {
     private static final int USE_POST_LOWWATERMARK_HOOK = 1;
     private static final int USE_PRE_HIGHWATERMARK_HOOK = 2;
+    private static final int USE_POST_HIGHWATERMARK_HOOK = 3;
 
     private static final Logger LOG = LoggerFactory.getLogger(OracleSourceITCase.class);
 
@@ -126,7 +129,9 @@ public class OracleSourceITCase extends OracleSourceTestBase {
                 FailoverType.TM,
                 FailoverPhase.SNAPSHOT,
                 new String[] {"CUSTOMERS"},
-                true);
+                true,
+                RestartStrategies.fixedDelayRestart(1, 0),
+                null);
     }
 
     @Test
@@ -189,6 +194,39 @@ public class OracleSourceITCase extends OracleSourceTestBase {
                         "+I[1018, user_19, Shanghai, 123567891234]",
                         "+I[2000, user_21, Pittsburgh, 123567891234]",
                         "+I[15213, user_15213, Shanghai, 123567891234]");
+        // when enable backfill, the wal log between [low_watermark, snapshot) will be applied
+        // as snapshot image
+        assertEqualsInAnyOrder(expectedRecords, records);
+    }
+
+    @Test
+    public void testEnableBackfillWithDMLPostHighWaterMark() throws Exception {
+        List<String> records =
+                testBackfillWhenWritingEvents(false, 21, USE_POST_HIGHWATERMARK_HOOK);
+
+        List<String> expectedRecords =
+                Arrays.asList(
+                        "+I[101, user_1, Shanghai, 123567891234]",
+                        "+I[102, user_2, Shanghai, 123567891234]",
+                        "+I[103, user_3, Shanghai, 123567891234]",
+                        "+I[109, user_4, Shanghai, 123567891234]",
+                        "+I[110, user_5, Shanghai, 123567891234]",
+                        "+I[111, user_6, Shanghai, 123567891234]",
+                        "+I[118, user_7, Shanghai, 123567891234]",
+                        "+I[121, user_8, Shanghai, 123567891234]",
+                        "+I[123, user_9, Shanghai, 123567891234]",
+                        "+I[1009, user_10, Shanghai, 123567891234]",
+                        "+I[1010, user_11, Shanghai, 123567891234]",
+                        "+I[1011, user_12, Shanghai, 123567891234]",
+                        "+I[1012, user_13, Shanghai, 123567891234]",
+                        "+I[1013, user_14, Shanghai, 123567891234]",
+                        "+I[1014, user_15, Shanghai, 123567891234]",
+                        "+I[1015, user_16, Shanghai, 123567891234]",
+                        "+I[1016, user_17, Shanghai, 123567891234]",
+                        "+I[1017, user_18, Shanghai, 123567891234]",
+                        "+I[1018, user_19, Shanghai, 123567891234]",
+                        "+I[1019, user_20, Shanghai, 123567891234]",
+                        "+I[2000, user_21, Shanghai, 123567891234]");
         // when enable backfill, the wal log between [low_watermark, snapshot) will be applied
         // as snapshot image
         assertEqualsInAnyOrder(expectedRecords, records);
@@ -268,6 +306,29 @@ public class OracleSourceITCase extends OracleSourceTestBase {
         assertEqualsInAnyOrder(expectedRecords, records);
     }
 
+    @Test
+    public void testTableWithChunkColumnOfNoPrimaryKey() {
+        String chunkColumn = "NAME";
+        try {
+            testOracleParallelSource(
+                    1,
+                    FailoverType.NONE,
+                    FailoverPhase.NEVER,
+                    new String[] {"CUSTOMERS"},
+                    false,
+                    RestartStrategies.noRestart(),
+                    chunkColumn);
+        } catch (Exception e) {
+            assertTrue(
+                    ExceptionUtils.findThrowableWithMessage(
+                                    e,
+                                    String.format(
+                                            "Chunk key column '%s' doesn't exist in the primary key [%s] of the table %s.",
+                                            chunkColumn, "ID", "customer.DEBEZIUM.CUSTOMERS"))
+                            .isPresent());
+        }
+    }
+
     private List<String> testBackfillWhenWritingEvents(
             boolean skipSnapshotBackfill, int fetchSize, int hookType) throws Exception {
         createAndInitialize("customer.sql");
@@ -275,7 +336,7 @@ public class OracleSourceITCase extends OracleSourceTestBase {
         env.enableCheckpointing(200L);
         env.setParallelism(1);
 
-        ResolvedSchema customersSchame =
+        ResolvedSchema customersSchema =
                 new ResolvedSchema(
                         Arrays.asList(
                                 physical("ID", BIGINT().notNull()),
@@ -285,7 +346,7 @@ public class OracleSourceITCase extends OracleSourceTestBase {
                         new ArrayList<>(),
                         UniqueConstraint.primaryKey("pk", Collections.singletonList("ID")));
         TestTable customerTable =
-                new TestTable(ORACLE_DATABASE, ORACLE_SCHEMA, "CUSTOMERS", customersSchame);
+                new TestTable(ORACLE_DATABASE, ORACLE_SCHEMA, "CUSTOMERS", customersSchema);
         String tableId = customerTable.getTableId();
 
         OracleSourceBuilder.OracleIncrementalSource source =
@@ -326,16 +387,19 @@ public class OracleSourceITCase extends OracleSourceTestBase {
                     try (OracleConnection oracleConnection =
                             OracleConnectionUtils.createOracleConnection(configuration)) {
                         oracleConnection.execute(statements);
-                        Thread.sleep(500L);
-                    } catch (InterruptedException e) {
-                        throw new RuntimeException(e);
                     }
                 };
 
-        if (hookType == USE_POST_LOWWATERMARK_HOOK) {
-            hooks.setPostLowWatermarkAction(snapshotPhaseHook);
-        } else if (hookType == USE_PRE_HIGHWATERMARK_HOOK) {
-            hooks.setPreHighWatermarkAction(snapshotPhaseHook);
+        switch (hookType) {
+            case USE_POST_LOWWATERMARK_HOOK:
+                hooks.setPostLowWatermarkAction(snapshotPhaseHook);
+                break;
+            case USE_PRE_HIGHWATERMARK_HOOK:
+                hooks.setPreHighWatermarkAction(snapshotPhaseHook);
+                break;
+            case USE_POST_HIGHWATERMARK_HOOK:
+                hooks.setPostHighWatermarkAction(snapshotPhaseHook);
+                break;
         }
         source.setSnapshotHooks(hooks);
 
@@ -363,7 +427,13 @@ public class OracleSourceITCase extends OracleSourceTestBase {
             String[] captureCustomerTables)
             throws Exception {
         testOracleParallelSource(
-                parallelism, failoverType, failoverPhase, captureCustomerTables, false);
+                parallelism,
+                failoverType,
+                failoverPhase,
+                captureCustomerTables,
+                false,
+                RestartStrategies.fixedDelayRestart(1, 0),
+                null);
     }
 
     private void testOracleParallelSource(
@@ -371,7 +441,9 @@ public class OracleSourceITCase extends OracleSourceTestBase {
             FailoverType failoverType,
             FailoverPhase failoverPhase,
             String[] captureCustomerTables,
-            boolean skipSnapshotBackfill)
+            boolean skipSnapshotBackfill,
+            RestartStrategies.RestartStrategyConfiguration restartStrategyConfiguration,
+            String chunkColumn)
             throws Exception {
         createAndInitialize("customer.sql");
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
@@ -379,7 +451,7 @@ public class OracleSourceITCase extends OracleSourceTestBase {
 
         env.setParallelism(parallelism);
         env.enableCheckpointing(200L);
-        env.setRestartStrategy(RestartStrategies.fixedDelayRestart(1, 0));
+        env.setRestartStrategy(restartStrategyConfiguration);
 
         String sourceDDL =
                 format(
@@ -402,6 +474,7 @@ public class OracleSourceITCase extends OracleSourceTestBase {
                                 + " 'debezium.log.mining.strategy' = 'online_catalog',"
                                 + " 'debezium.database.history.store.only.captured.tables.ddl' = 'true',"
                                 + " 'scan.incremental.snapshot.backfill.skip' = '%s'"
+                                + "%s"
                                 + ")",
                         ORACLE_CONTAINER.getHost(),
                         ORACLE_CONTAINER.getOraclePort(),
@@ -410,7 +483,12 @@ public class OracleSourceITCase extends OracleSourceTestBase {
                         ORACLE_DATABASE,
                         ORACLE_SCHEMA,
                         getTableNameRegex(captureCustomerTables), // (customer|customer_1)
-                        skipSnapshotBackfill);
+                        skipSnapshotBackfill,
+                        chunkColumn == null
+                                ? ""
+                                : ",'scan.incremental.snapshot.chunk.key-column'='"
+                                        + chunkColumn
+                                        + "'");
 
         // first step: check the snapshot data
         String[] snapshotForSingleTable =
