@@ -105,6 +105,12 @@ public class MySqlDataSourceOptions {
                     .defaultValue(false)
                     .withDescription("Whether the should scan the newly added tables or not.");
 
+    public static final ConfigOption<Boolean> META_OPTS_ENABLE =
+            ConfigOptions.key("meta.opts.enabled")
+                    .booleanType()
+                    .defaultValue(false)
+                    .withDescription("Whether the should add op ts.");
+
     public static final ConfigOption<Duration> CONNECT_TIMEOUT =
             ConfigOptions.key("connect.timeout")
                     .durationType()

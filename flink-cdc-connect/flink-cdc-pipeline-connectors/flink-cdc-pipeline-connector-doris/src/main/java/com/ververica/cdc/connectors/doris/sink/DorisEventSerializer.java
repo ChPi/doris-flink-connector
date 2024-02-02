@@ -118,7 +118,9 @@ public class DorisEventSerializer implements DorisRecordSerializer<Event> {
             default:
                 throw new UnsupportedOperationException("Unsupport Operation " + op);
         }
-
+        if (event.meta() != null) {
+            valueMap.putAll(event.meta());
+        }
         return DorisRecord.of(
                 tableId.getSchemaName(),
                 tableId.getTableName(),

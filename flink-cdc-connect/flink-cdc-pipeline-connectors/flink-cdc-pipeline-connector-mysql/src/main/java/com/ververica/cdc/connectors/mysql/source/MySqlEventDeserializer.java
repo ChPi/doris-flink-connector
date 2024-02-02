@@ -16,6 +16,8 @@
 
 package com.ververica.cdc.connectors.mysql.source;
 
+import org.apache.flink.table.data.TimestampData;
+
 import com.esri.core.geometry.ogc.OGCGeometry;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -37,6 +39,8 @@ import org.apache.kafka.connect.source.SourceRecord;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -44,6 +48,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static com.ververica.cdc.connectors.mysql.source.utils.RecordUtils.getHistoryRecord;
+import static com.ververica.cdc.connectors.mysql.table.MySqlReadableMetadata.OP_TS;
 
 /** Event deserializer for {@link MySqlDataSource}. */
 @Internal
@@ -58,6 +63,8 @@ public class MySqlEventDeserializer extends DebeziumEventDeserializationSchema {
 
     private final boolean includeSchemaChanges;
 
+    private final boolean hasOpTsMeta;
+
     private transient Tables tables;
     private transient CustomMySqlAntlrDdlParser customParser;
 
@@ -65,6 +72,14 @@ public class MySqlEventDeserializer extends DebeziumEventDeserializationSchema {
             DebeziumChangelogMode changelogMode, boolean includeSchemaChanges) {
         super(new MySqlSchemaDataTypeInference(), changelogMode);
         this.includeSchemaChanges = includeSchemaChanges;
+        this.hasOpTsMeta = false;
+    }
+
+    public MySqlEventDeserializer(
+            DebeziumChangelogMode changelogMode, boolean includeSchemaChanges, boolean hasTsMeta) {
+        super(new MySqlSchemaDataTypeInference(), changelogMode);
+        this.includeSchemaChanges = includeSchemaChanges;
+        this.hasOpTsMeta = hasTsMeta;
     }
 
     @Override
@@ -116,7 +131,16 @@ public class MySqlEventDeserializer extends DebeziumEventDeserializationSchema {
 
     @Override
     protected Map<String, String> getMetadata(SourceRecord record) {
-        return Collections.emptyMap();
+        Map<String, String> meta = new HashMap<>();
+        if (hasOpTsMeta) {
+            TimestampData read = (TimestampData) OP_TS.getConverter().read(record);
+            DateTimeFormatter dateTimeFormatter =
+                    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
+                            .withZone(ZoneId.of("UTC+8"));
+            String ts = dateTimeFormatter.format(read.toInstant());
+            meta.put("data_time__", ts);
+        }
+        return meta;
     }
 
     @Override

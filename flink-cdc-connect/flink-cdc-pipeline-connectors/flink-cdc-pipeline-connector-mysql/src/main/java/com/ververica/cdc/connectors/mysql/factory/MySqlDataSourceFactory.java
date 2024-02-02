@@ -53,6 +53,7 @@ import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.C
 import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.CONNECT_TIMEOUT;
 import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.HEARTBEAT_INTERVAL;
 import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.HOSTNAME;
+import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.META_OPTS_ENABLE;
 import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.PASSWORD;
 import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.PORT;
 import static com.ververica.cdc.connectors.mysql.source.MySqlDataSourceOptions.SCAN_INCREMENTAL_CLOSE_IDLE_READER_ENABLED;
@@ -116,6 +117,8 @@ public class MySqlDataSourceFactory implements DataSourceFactory {
 
         boolean scanNewTable = config.get(SCAN_NEW_TABLE_ENABLED);
 
+        boolean hasOpTsMeta = config.get(META_OPTS_ENABLE);
+
         validateIntegerOption(SCAN_INCREMENTAL_SNAPSHOT_CHUNK_SIZE, splitSize, 1);
         validateIntegerOption(CHUNK_META_GROUP_SIZE, splitMetaGroupSize, 1);
         validateIntegerOption(SCAN_SNAPSHOT_FETCH_SIZE, fetchSize, 1);
@@ -129,6 +132,7 @@ public class MySqlDataSourceFactory implements DataSourceFactory {
 
         MySqlSourceConfigFactory configFactory =
                 new MySqlSourceConfigFactory()
+                        .hasOpTsMeta(hasOpTsMeta)
                         .scanNewlyAddedTableEnabled(scanNewTable)
                         .hostname(hostname)
                         .port(port)

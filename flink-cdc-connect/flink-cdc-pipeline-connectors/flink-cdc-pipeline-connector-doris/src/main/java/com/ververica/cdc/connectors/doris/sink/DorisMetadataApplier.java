@@ -51,11 +51,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.ververica.cdc.connectors.doris.sink.DorisDataSinkOptions.SCHEMA_CREATE_DATA_TIME;
 import static com.ververica.cdc.connectors.doris.sink.DorisDataSinkOptions.TABLE_CREATE_PROPERTIES_PREFIX;
 
 /** Supports {@link DorisDataSink} to schema evolution. */
 public class DorisMetadataApplier implements MetadataApplier {
     private static final Logger LOG = LoggerFactory.getLogger(DorisMetadataApplier.class);
+
     private DorisOptions dorisOptions;
     private SchemaChangeManager schemaChangeManager;
     private Configuration config;
@@ -131,6 +133,11 @@ public class DorisMetadataApplier implements MetadataApplier {
             fieldSchemaMap.put(
                     column.getName(),
                     new FieldSchema(column.getName(), typeString, column.getComment()));
+        }
+
+        if (config.get(SCHEMA_CREATE_DATA_TIME)) {
+            fieldSchemaMap.put(
+                    "data_time__", new FieldSchema("data_time__", "DATETIMEV2(3)", "数据时间"));
         }
         return fieldSchemaMap;
     }

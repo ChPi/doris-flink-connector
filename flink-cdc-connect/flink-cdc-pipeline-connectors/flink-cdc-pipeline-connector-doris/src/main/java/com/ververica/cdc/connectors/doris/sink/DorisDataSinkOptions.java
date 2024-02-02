@@ -27,6 +27,12 @@ import java.util.Map;
 
 /** DorisDataSink Options reference {@link DorisConfigOptions}. */
 public class DorisDataSinkOptions {
+
+    public static final ConfigOption<Boolean> SCHEMA_CREATE_DATA_TIME =
+            ConfigOptions.key("schema.create.data.time")
+                    .booleanType()
+                    .defaultValue(false)
+                    .withDescription("Whether create time col.");
     public static final ConfigOption<String> FENODES =
             ConfigOptions.key("fenodes")
                     .stringType()
