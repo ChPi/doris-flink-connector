@@ -31,6 +31,7 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 /** Utils for {@link Schema} to perform the ability of evolution. */
@@ -76,6 +77,7 @@ public class SchemaUtils {
                 LOG.warn(
                         columnWithPosition.getAddColumn().getName()
                                 + " of AddColumnEvent is already existed");
+                return oldSchema;
             }
             switch (columnWithPosition.getPosition()) {
                 case FIRST:
@@ -126,13 +128,18 @@ public class SchemaUtils {
     }
 
     private static Schema applyDropColumnEvent(DropColumnEvent event, Schema oldSchema) {
+        AtomicReference<Boolean> change = new AtomicReference<>(true);
         event.getDroppedColumnNames()
                 .forEach(
                         column -> {
                             if (!oldSchema.getColumn(column).isPresent()) {
+                                change.set(false);
                                 LOG.warn(column + " of DropColumnEvent is not existed");
                             }
                         });
+        if (!change.get()) {
+            return oldSchema;
+        }
         List<Column> columns =
                 oldSchema.getColumns().stream()
                         .filter(
@@ -143,13 +150,18 @@ public class SchemaUtils {
     }
 
     private static Schema applyRenameColumnEvent(RenameColumnEvent event, Schema oldSchema) {
+        AtomicReference<Boolean> change = new AtomicReference<>(true);
         event.getNameMapping()
                 .forEach(
                         (name, newName) -> {
                             if (!oldSchema.getColumn(name).isPresent()) {
+                                change.set(false);
                                 LOG.warn(name + " of RenameColumnEvent is not existed");
                             }
                         });
+        if (!change.get()) {
+            return oldSchema;
+        }
         List<Column> columns = new ArrayList<>();
         oldSchema
                 .getColumns()
@@ -166,13 +178,18 @@ public class SchemaUtils {
     }
 
     private static Schema applyAlterColumnTypeEvent(AlterColumnTypeEvent event, Schema oldSchema) {
+        AtomicReference<Boolean> change = new AtomicReference<>(true);
         event.getTypeMapping()
                 .forEach(
                         (name, newType) -> {
                             if (!oldSchema.getColumn(name).isPresent()) {
+                                change.set(false);
                                 LOG.warn(name + " of AlterColumnTypeEvent is not existed");
                             }
                         });
+        if (!change.get()) {
+            return oldSchema;
+        }
         List<Column> columns = new ArrayList<>();
         oldSchema
                 .getColumns()

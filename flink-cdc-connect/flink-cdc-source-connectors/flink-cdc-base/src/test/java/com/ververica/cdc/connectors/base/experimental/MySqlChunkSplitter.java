@@ -365,6 +365,15 @@ public class MySqlChunkSplitter implements JdbcSourceChunkSplitter {
         }
 
         // use first field in primary key as the split key
-        return primaryKeys.get(0);
+        Column column = primaryKeys.get(0);
+        if ("org_no".equalsIgnoreCase(column.name()) && primaryKeys.size() > 1) {
+            column = primaryKeys.get(1);
+            for (Column primaryKey : primaryKeys) {
+                if ("id".equalsIgnoreCase(primaryKey.name())) {
+                    column = primaryKey;
+                }
+            }
+        }
+        return column;
     }
 }
