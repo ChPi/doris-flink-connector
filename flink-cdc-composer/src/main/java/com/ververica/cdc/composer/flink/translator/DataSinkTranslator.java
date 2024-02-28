@@ -73,9 +73,10 @@ public class DataSinkTranslator {
             addCommittingTopology(sink, stream, sinkName, schemaOperatorID);
         } else {
             input.transform(
-                    SINK_WRITER_PREFIX + sinkName,
-                    CommittableMessageTypeInfo.noOutput(),
-                    new DataSinkWriterOperatorFactory<>(sink, schemaOperatorID));
+                            SINK_WRITER_PREFIX + sinkName,
+                            CommittableMessageTypeInfo.noOutput(),
+                            new DataSinkWriterOperatorFactory<>(sink, schemaOperatorID))
+                    .setParallelism(1);
         }
     }
 
@@ -104,11 +105,13 @@ public class DataSinkTranslator {
         boolean isBatchMode = false;
         boolean isCheckpointingEnabled = true;
         DataStream<CommittableMessage<CommT>> committed =
-                preCommitted.transform(
-                        SINK_COMMITTER_PREFIX + sinkName,
-                        typeInformation,
-                        new CommitterOperatorFactory<>(
-                                committingSink, isBatchMode, isCheckpointingEnabled));
+                preCommitted
+                        .transform(
+                                SINK_COMMITTER_PREFIX + sinkName,
+                                typeInformation,
+                                new CommitterOperatorFactory<>(
+                                        committingSink, isBatchMode, isCheckpointingEnabled))
+                        .setParallelism(1);
 
         if (sink instanceof WithPostCommitTopology) {
             ((WithPostCommitTopology<Event, CommT>) sink).addPostCommitTopology(committed);

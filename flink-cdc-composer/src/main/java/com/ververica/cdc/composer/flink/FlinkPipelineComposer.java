@@ -124,7 +124,7 @@ public class FlinkPipelineComposer implements PipelineComposer {
         PartitioningTranslator partitioningTranslator = new PartitioningTranslator();
         stream =
                 partitioningTranslator.translate(
-                        stream, parallelism, parallelism, schemaOperatorIDGenerator.generate());
+                        stream, parallelism, 1, schemaOperatorIDGenerator.generate());
 
         // Sink
         DataSinkTranslator sinkTranslator = new DataSinkTranslator();

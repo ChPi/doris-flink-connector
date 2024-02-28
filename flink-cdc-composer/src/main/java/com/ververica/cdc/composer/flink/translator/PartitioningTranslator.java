@@ -44,6 +44,7 @@ public class PartitioningTranslator {
                 .setParallelism(upstreamParallelism)
                 .partitionCustom(new EventPartitioner(), new PartitioningEventKeySelector())
                 .map(new PostPartitionProcessor(), new EventTypeInfo())
-                .name("PostPartition");
+                .name("PostPartition")
+                .setParallelism(1);
     }
 }
