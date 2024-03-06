@@ -39,6 +39,7 @@ import org.apache.kafka.connect.source.SourceRecord;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
@@ -64,6 +65,8 @@ public class MySqlEventDeserializer extends DebeziumEventDeserializationSchema {
     private final boolean includeSchemaChanges;
 
     private final boolean hasOpTsMeta;
+
+    private final Instant startTime = Instant.now();
 
     private transient Tables tables;
     private transient CustomMySqlAntlrDdlParser customParser;
@@ -137,7 +140,12 @@ public class MySqlEventDeserializer extends DebeziumEventDeserializationSchema {
             DateTimeFormatter dateTimeFormatter =
                     DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
                             .withZone(ZoneId.of("UTC+8"));
-            String ts = dateTimeFormatter.format(read.toInstant());
+            String ts;
+            if (read.getMillisecond() <= 1000000000L) {
+                ts = dateTimeFormatter.format(startTime);
+            } else {
+                ts = dateTimeFormatter.format(read.toInstant());
+            }
             meta.put("data_time__", ts);
         }
         return meta;
