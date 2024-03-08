@@ -66,7 +66,7 @@ public class MySqlEventDeserializer extends DebeziumEventDeserializationSchema {
 
     private final boolean hasOpTsMeta;
 
-    private final Instant startTime = Instant.now();
+    private static final Instant startTime = Instant.now().minusSeconds(60);
 
     private transient Tables tables;
     private transient CustomMySqlAntlrDdlParser customParser;
