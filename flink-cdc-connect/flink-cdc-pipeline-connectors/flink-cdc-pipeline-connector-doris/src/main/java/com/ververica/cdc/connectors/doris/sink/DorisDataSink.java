@@ -21,6 +21,7 @@ import com.ververica.cdc.common.sink.DataSink;
 import com.ververica.cdc.common.sink.EventSinkProvider;
 import com.ververica.cdc.common.sink.FlinkSinkProvider;
 import com.ververica.cdc.common.sink.MetadataApplier;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.doris.flink.cfg.DorisExecutionOptions;
 import org.apache.doris.flink.cfg.DorisOptions;
 import org.apache.doris.flink.cfg.DorisReadOptions;
@@ -29,6 +30,8 @@ import org.apache.doris.flink.sink.batch.DorisBatchSink;
 
 import java.io.Serializable;
 import java.time.ZoneId;
+
+import static com.ververica.cdc.common.pipeline.PipelineOptions.SINK_LOG_TABLE;
 
 /** A {@link DataSink} for "Doris" connector. */
 public class DorisDataSink implements DataSink, Serializable {
@@ -54,20 +57,25 @@ public class DorisDataSink implements DataSink, Serializable {
 
     @Override
     public EventSinkProvider getEventSinkProvider() {
+        DorisEventSerializer dorisEventSerializer = new DorisEventSerializer(zoneId);
+        if (StringUtils.isNotEmpty(configuration.getOptional(SINK_LOG_TABLE).orElse(null))) {
+            dorisEventSerializer.setLogSink(true);
+            dorisEventSerializer.setSinkTable(configuration.getOptional(SINK_LOG_TABLE).orElse("cdc_log"));
+        }
         if (!executionOptions.enableBatchMode()) {
             return FlinkSinkProvider.of(
                     new DorisSink<>(
                             dorisOptions,
                             readOptions,
                             executionOptions,
-                            new DorisEventSerializer(zoneId)));
+                            dorisEventSerializer));
         } else {
             return FlinkSinkProvider.of(
                     new DorisBatchSink<>(
                             dorisOptions,
                             readOptions,
                             executionOptions,
-                            new DorisEventSerializer(zoneId)));
+                            dorisEventSerializer));
         }
     }
 

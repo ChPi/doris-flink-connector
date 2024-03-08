@@ -54,6 +54,10 @@ public class DorisEventSerializer implements DorisRecordSerializer<Event> {
     private ObjectMapper objectMapper = new ObjectMapper();
     private Map<TableId, Schema> schemaMaps = new HashMap<>();
 
+    private Boolean logSink = false;
+
+    private String sinkTable = "cdc_log";
+
     /** Format DATE type data. */
     public static final DateTimeFormatter DATE_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd");
@@ -74,7 +78,7 @@ public class DorisEventSerializer implements DorisRecordSerializer<Event> {
         try {
             if (event instanceof DataChangeEvent) {
                 return applyDataChangeEvent((DataChangeEvent) event);
-            } else if (event instanceof SchemaChangeEvent) {
+            } else if (!logSink && event instanceof SchemaChangeEvent) {
                 SchemaChangeEvent schemaChangeEvent = (SchemaChangeEvent) event;
                 TableId tableId = schemaChangeEvent.tableId();
                 if (event instanceof CreateTableEvent) {
@@ -102,7 +106,22 @@ public class DorisEventSerializer implements DorisRecordSerializer<Event> {
         TableId tableId = event.tableId();
         Schema schema = schemaMaps.get(tableId);
         Preconditions.checkNotNull(schema, event.tableId() + " is not existed");
-        Map<String, Object> valueMap;
+        Map<String, Object> valueMap = new HashMap<>();
+        if (logSink) {
+            Map<String, Object> after = serializerRecord(event.after(), schema);
+            Map<String, Object> before = serializerRecord(event.after(), schema);
+            valueMap.put("table", tableId.getTableName());
+            valueMap.put("op", event.op().toString().substring(0,1));
+            valueMap.put("run_time", System.currentTimeMillis());
+            valueMap.put("data_time", event.meta().get(""));
+            valueMap.put("db", tableId.getSchemaName());
+            valueMap.put("after_json", after);
+            valueMap.put("before_json", before);
+            return DorisRecord.of(
+                    "doris_audit_db__",
+                    sinkTable,
+                    objectMapper.writeValueAsString(valueMap).getBytes(StandardCharsets.UTF_8));
+        }
         OperationType op = event.op();
         switch (op) {
             case INSERT:
@@ -143,5 +162,13 @@ public class DorisEventSerializer implements DorisRecordSerializer<Event> {
             record.put(columns.get(i).getName(), field);
         }
         return record;
+    }
+
+    public void setLogSink(Boolean logSink) {
+        this.logSink = logSink;
+    }
+
+    public void setSinkTable(String sinkTable) {
+        this.sinkTable = sinkTable;
     }
 }

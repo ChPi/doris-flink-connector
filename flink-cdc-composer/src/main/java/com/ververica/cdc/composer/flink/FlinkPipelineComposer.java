@@ -16,6 +16,8 @@
 
 package com.ververica.cdc.composer.flink;
 
+import com.ververica.cdc.common.sink.FlinkSinkProvider;
+import org.apache.flink.api.connector.sink2.Sink;
 import org.apache.flink.configuration.DeploymentOptions;
 import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
@@ -49,6 +51,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+
+import static com.ververica.cdc.common.pipeline.PipelineOptions.SINK_LOG_TABLE;
 
 /** Composer for translating data pipeline to a Flink DataStream job. */
 @Internal
@@ -99,6 +103,13 @@ public class FlinkPipelineComposer implements PipelineComposer {
         DataSourceTranslator sourceTranslator = new DataSourceTranslator();
         DataStream<Event> stream =
                 sourceTranslator.translate(pipelineDef.getSource(), env, pipelineDef.getConfig());
+
+        // log sink
+        DataSink logSink = createDataSink(pipelineDef.getSink(), pipelineDef.getConfig());
+        FlinkSinkProvider sinkProvider = (FlinkSinkProvider) logSink.getEventSinkProvider();
+        Sink<Event> sink = sinkProvider.getSink();
+        stream.sinkTo(sink).setParallelism(1);
+        pipelineDef.getSink().getConfig().remove(SINK_LOG_TABLE);
 
         // Route
         RouteTranslator routeTranslator = new RouteTranslator();

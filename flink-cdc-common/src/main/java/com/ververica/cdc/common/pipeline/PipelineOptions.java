@@ -27,6 +27,11 @@ import static com.ververica.cdc.common.configuration.description.TextElement.tex
 /** Predefined pipeline configuration options. */
 @PublicEvolving
 public class PipelineOptions {
+    public static final ConfigOption<String> SINK_LOG_TABLE =
+            ConfigOptions.key("sink.log.table")
+                    .stringType()
+                    .noDefaultValue()
+                    .withDescription("Whether sink log.");
 
     public static final ConfigOption<String> PIPELINE_NAME =
             ConfigOptions.key("name")
